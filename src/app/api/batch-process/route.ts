@@ -37,18 +37,18 @@ async function withRetry<T>(
 interface BlogInput {
     id: string;
     content: string; // HTML or Text
+    brandName: string;
+    clientWebsite: string;
 }
 
 interface RequestBody {
     blogs: BlogInput[];
-    brandName: string;
-    clientWebsite: string;
 }
 
 export async function POST(req: NextRequest) {
     try {
         const body: RequestBody = await req.json();
-        const { blogs, brandName, clientWebsite } = body;
+        const { blogs } = body;
 
         if (!blogs || !Array.isArray(blogs)) {
             return NextResponse.json({ error: "Invalid blogs input" }, { status: 400 });
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
                 // --- Step 2: Fact Checker (with retry) ---
                 console.log(`  → Agent 2 (Fact Checker) starting...`);
                 const step2Output = await withRetry(
-                    () => runFactChecker(step1Output, clientWebsite),
+                    () => runFactChecker(step1Output, blog.clientWebsite),
                     "Fact Checker"
                 );
                 console.log(`  ✓ Agent 2 complete. Waiting 20s...`);
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
                 // --- Step 3: Guideline Checker (with retry) ---
                 console.log(`  → Agent 3 (Guideline Checker) starting...`);
                 const finalOutput = await withRetry(
-                    () => runGuidelineChecker(step2Output, brandName),
+                    () => runGuidelineChecker(step2Output, blog.brandName),
                     "Guideline Checker"
                 );
                 console.log(`  ✓ Agent 3 complete.`);

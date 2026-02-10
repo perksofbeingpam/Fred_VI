@@ -1,41 +1,104 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Play, Trash2, Leaf, ArrowRight, Loader2, Sparkles, Link as LinkIcon, FileText, Menu, X } from 'lucide-react';
 import { RichInput } from '@/components/RichInput';
 import { ResultViewer } from '@/components/ResultViewer';
 import ZenBackground from '@/components/ZenBackground';
+import ErrorLogViewer from '@/components/ErrorLogViewer';
 
 interface BlogSlot {
   id: string;
   title: string;
   content: string;
+  brandName: string;
+  clientWebsite: string;
   link?: string;
   status: "idle" | "processing" | "success" | "error";
   result?: { final: string; changes: any[] };
   error?: string;
 }
 
+const QUEUE_STORAGE_KEY = "senior-editor-ai-queue-v1";
+
 export default function Home() {
-  const [context, setContext] = useState({ brandName: "", clientWebsite: "" });
-  const [staging, setStaging] = useState({ title: "", link: "", content: "" });
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authData, setAuthData] = useState({ username: "", password: "" });
+  const [authError, setAuthError] = useState("");
+
+  const [staging, setStaging] = useState({
+    title: "",
+    link: "",
+    content: "",
+    brandName: "",
+    clientWebsite: "",
+  });
   const [queue, setQueue] = useState<BlogSlot[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [mobileTab, setMobileTab] = useState<"add" | "queue">("add");
 
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authData.username === "pacosta" && authData.password === "nikathesungod001") {
+      setIsAuthenticated(true);
+      setAuthError("");
+    } else {
+      setAuthError("Invalid credentials. Please try again.");
+    }
+  };
+
+  useEffect(() => {
+    // Only restore queue if authenticated (optional, but good for cleanliness)
+    if (!isAuthenticated) return;
+    try {
+      const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+
+      const restored: BlogSlot[] = parsed.map((item: any) => ({
+        id: String(item.id ?? Date.now()),
+        title: String(item.title ?? "Untitled"),
+        content: String(item.content ?? ""),
+        brandName: String(item.brandName ?? ""),
+        clientWebsite: String(item.clientWebsite ?? ""),
+        link: item.link ? String(item.link) : "",
+        // If user refreshed mid-run, never restore as "processing"
+        status: item.status === "success" || item.status === "error" ? item.status : "idle",
+        result: item.result,
+        error: item.error ? String(item.error) : undefined,
+      }));
+
+      setQueue(restored);
+    } catch (error) {
+      console.warn("Failed to restore queue from localStorage:", error);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    try {
+      localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue));
+    } catch (error) {
+      console.warn("Failed to save queue to localStorage:", error);
+    }
+  }, [queue, isAuthenticated]);
+
   const addToQueue = () => {
-    if (!staging.content.trim()) return;
+    if (!staging.content.trim() || !staging.brandName.trim() || !staging.clientWebsite.trim()) return;
 
     setQueue([...queue, {
       id: Date.now().toString(),
       title: staging.title || `Untitled #${queue.length + 1}`,
       content: staging.content,
+      brandName: staging.brandName.trim(),
+      clientWebsite: staging.clientWebsite.trim(),
       link: staging.link,
       status: 'idle'
     }]);
 
-    setStaging({ title: "", link: "", content: "" });
+    setStaging(prev => ({ ...prev, title: "", link: "", content: "" }));
     // Switch to queue on mobile after adding
     setMobileTab("queue");
   };
@@ -45,10 +108,6 @@ export default function Home() {
   };
 
   const handleProcess = async () => {
-    if (!context.brandName || !context.clientWebsite) {
-      alert("Please enter Brand Name & Website first.");
-      return;
-    }
     if (queue.length === 0) return;
 
     setIsProcessing(true);
@@ -60,9 +119,12 @@ export default function Home() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          brandName: context.brandName,
-          clientWebsite: context.clientWebsite,
-          blogs: pending.map(b => ({ id: b.id, content: b.content }))
+          blogs: pending.map(b => ({
+            id: b.id,
+            content: b.content,
+            brandName: b.brandName,
+            clientWebsite: b.clientWebsite,
+          }))
         })
       });
       const data = await res.json();
@@ -76,10 +138,76 @@ export default function Home() {
     finally { setIsProcessing(false); }
   };
 
+  if (!isAuthenticated) {
+    return (
+      <>
+        <ZenBackground />
+        <div className="min-h-screen flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="card-zen p-8 w-full max-w-md"
+          >
+            <div className="flex flex-col items-center mb-8">
+              <div className="w-14 h-14 bg-gradient-to-br from-[#4a7c59] to-[#3d6b4a] rounded-2xl flex items-center justify-center text-white shadow-xl mb-4">
+                <Leaf className="w-8 h-8" />
+              </div>
+              <h1 className="text-2xl font-bold gradient-text">Senior Editor AI</h1>
+              <p className="text-xs text-[#6b8f71] font-medium uppercase tracking-widest mt-1">Private Access</p>
+            </div>
+
+            <form onSubmit={handleLogin} className="space-y-6">
+              <div>
+                <label className="label-zen">Username</label>
+                <input
+                  type="text"
+                  className="input-zen"
+                  placeholder="pacosta"
+                  value={authData.username}
+                  onChange={e => setAuthData({ ...authData, username: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="label-zen">Password</label>
+                <input
+                  type="password"
+                  className="input-zen"
+                  placeholder="••••••••"
+                  value={authData.password}
+                  onChange={e => setAuthData({ ...authData, password: e.target.value })}
+                  required
+                />
+              </div>
+
+              {authError && (
+                <p className="text-xs text-red-500 font-medium bg-red-50 p-2 rounded-lg border border-red-100 italic">
+                  {authError}
+                </p>
+              )}
+
+              <button type="submit" className="btn-zen btn-primary w-full text-base py-4">
+                Login <ArrowRight className="w-4 h-4 ml-1" />
+              </button>
+            </form>
+
+            <p className="text-center text-[10px] text-[#6b8f71]/50 mt-8">
+              Authorized Personnel Only • IP Logged
+            </p>
+          </motion.div>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       {/* Animated Canvas Background */}
       <ZenBackground />
+
+      {/* Debug Console */}
+      <ErrorLogViewer />
 
       <main className="min-h-screen flex flex-col font-sans text-[#3d3d3d] selection:bg-[#4a7c59]/20 selection:text-[#4a7c59]">
 
@@ -102,6 +230,12 @@ export default function Home() {
                 <span className="hidden xs:inline">{queue.length} in queue</span>
                 <span className="xs:hidden">{queue.length}</span>
               </span>
+              <button
+                onClick={() => setIsAuthenticated(false)}
+                className="text-[10px] sm:text-xs font-bold text-[#6b8f71] hover:text-[#4a7c59] transition-colors"
+              >
+                Logout
+              </button>
             </div>
           </div>
         </header>
@@ -122,35 +256,6 @@ export default function Home() {
             <p className="text-sm sm:text-lg text-[#2f4f35] max-w-xl mx-auto font-serif italic px-4 font-medium">
               Upload up to 15 posts. We'll refine and fact-check them.
             </p>
-          </motion.div>
-
-          {/* Context Bar - Stacked on Mobile */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="card-zen p-4 sm:p-6 mb-6 sm:mb-10"
-          >
-            <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
-              <div className="flex-1">
-                <label className="label-zen">Brand Name</label>
-                <input
-                  className="input-zen text-sm sm:text-base"
-                  placeholder="e.g. Acme Corp"
-                  value={context.brandName}
-                  onChange={e => setContext({ ...context, brandName: e.target.value })}
-                />
-              </div>
-              <div className="flex-1">
-                <label className="label-zen">Client Website</label>
-                <input
-                  className="input-zen text-sm sm:text-base"
-                  placeholder="https://client.com"
-                  value={context.clientWebsite}
-                  onChange={e => setContext({ ...context, clientWebsite: e.target.value })}
-                />
-              </div>
-            </div>
           </motion.div>
 
           {/* Mobile Tab Switcher */}
@@ -215,6 +320,26 @@ export default function Home() {
                   </div>
 
                   <div>
+                    <label className="label-zen">Brand Name</label>
+                    <input
+                      className="input-zen text-sm"
+                      placeholder="e.g. Acme Corp"
+                      value={staging.brandName}
+                      onChange={e => setStaging({ ...staging, brandName: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label-zen">Client Website</label>
+                    <input
+                      className="input-zen text-sm"
+                      placeholder="https://client.com"
+                      value={staging.clientWebsite}
+                      onChange={e => setStaging({ ...staging, clientWebsite: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
                     <label className="label-zen">Content (Required)</label>
                     <div className="input-zen !p-0 overflow-hidden min-h-[180px] sm:min-h-[220px] focus-within:border-[#4a7c59] focus-within:shadow-[0_0_0_3px_rgba(74,124,89,0.12)]">
                       <RichInput
@@ -231,7 +356,7 @@ export default function Home() {
 
                   <button
                     onClick={addToQueue}
-                    disabled={!staging.content.trim()}
+                    disabled={!staging.content.trim() || !staging.brandName.trim() || !staging.clientWebsite.trim()}
                     className="btn-zen btn-primary w-full mt-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none text-sm sm:text-base py-3 sm:py-4"
                   >
                     <Plus className="w-4 h-4 sm:w-5 sm:h-5" /> Add to Queue
@@ -292,6 +417,9 @@ export default function Home() {
                             <div className="min-w-0 flex-1">
                               <h4 className="font-bold text-sm sm:text-base text-[#3d3d3d] truncate">{item.title}</h4>
                               <p className="text-[10px] sm:text-xs text-[#8b5a2b]/50 truncate">{item.link || "No link"}</p>
+                              <p className="text-[10px] sm:text-xs text-[#4a7c59]/70 truncate">
+                                {item.brandName} • {item.clientWebsite}
+                              </p>
                             </div>
                           </div>
                           <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0 ml-2">
@@ -364,3 +492,4 @@ export default function Home() {
     </>
   );
 }
+
